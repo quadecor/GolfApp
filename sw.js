@@ -1,7 +1,8 @@
-const CACHE_NAME = 'golf-app-v5';
+const CACHE_NAME = 'golf-app-v6';
 const urlsToCache = [
   './',
   './index.html',
+  './rsvp.html',
   './le-golf.png',
   './manifest.json'
 ];
