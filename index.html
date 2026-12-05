@@ -1938,6 +1938,8 @@
                 alertRsvpCreated: "Attendance link created! Share it with your players.",
                 alertLinkCopied: "Message and link copied! You can now paste them in Messenger.",
                 alertRsvpPlayersSynced: "Player list updated!",
+                alertRsvpAutoSyncError: "The player was added, but some attendance lists could not be updated. Use Sync Players on those lists.",
+                alertRsvpSyncError: "Could not update the attendance list. Please try again.",
                 confirmDeleteRsvp: "Are you sure you want to delete this attendance list?",
                 rsvpShareText: "⛳ Confirm your attendance for golf on",
                 rsvpShareNotice: "You must confirm your attendance on this page, as no other confirmation will be accepted. Please confirm or decline. Thank you!",
@@ -2166,6 +2168,8 @@
                 alertRsvpCreated: "Lien de présences créé ! Partagez-le à vos joueurs.",
                 alertLinkCopied: "Message et lien copiés ! Vous pouvez maintenant les coller dans Messenger.",
                 alertRsvpPlayersSynced: "Liste des joueurs mise à jour !",
+                alertRsvpAutoSyncError: "Le joueur a été ajouté, mais certaines listes de présences n'ont pas pu être mises à jour. Utilisez Synchroniser les joueurs sur ces listes.",
+                alertRsvpSyncError: "Impossible de mettre à jour la liste de présences. Veuillez réessayer.",
                 confirmDeleteRsvp: "Êtes-vous sûr de vouloir supprimer cette liste de présences ?",
                 rsvpShareText: "⛳ Confirme ta présence pour le golf du",
                 rsvpShareNotice: "Vous devez confirmer votre présence sur cette page, car aucune autre confirmation ne sera prise en charge. Merci de bien vouloir confirmer ou refuser.",
@@ -2639,7 +2643,29 @@
             });
             database.ref(`rsvp/${id}/players`).update(updates)
                 .then(() => alert(t.alertRsvpPlayersSynced))
-                .catch((error) => console.error('Error syncing RSVP players:', error));
+                .catch((error) => {
+                    console.error('Error syncing RSVP players:', error);
+                    alert(t.alertRsvpSyncError);
+                });
+        }
+
+        function syncNewPlayerToRsvpEvents(userId, playerKey, name) {
+            return database.ref(`users/${userId}/rsvpEvents`).once('value').then(snapshot => {
+                const updates = [];
+                snapshot.forEach(event => {
+                    const ref = database.ref(`rsvp/${event.key}`);
+                    updates.push(ref.once('value').then(eventSnapshot => {
+                        if (!eventSnapshot.exists()) return;
+                        return ref.transaction(data => {
+                            if (!data) return;
+                            if (!data.players) data.players = {};
+                            data.players[playerKey] = { name: name };
+                            return data;
+                        });
+                    }));
+                });
+                return Promise.all(updates);
+            });
         }
 
         function deleteRsvpEvent(id) {
@@ -2870,13 +2896,19 @@
                 });
             } else {
                 // Add new player to Firebase
-                playersRef.push({
+                const userId = window.currentUserId;
+                const newPlayerRef = playersRef.push();
+                newPlayerRef.set({
                     name: name,
                     score: score,
                     createdAt: Date.now()
                 }).then(() => {
                     console.log('Player added successfully');
                     resetForm();
+                    return syncNewPlayerToRsvpEvents(userId, newPlayerRef.key, name).catch((error) => {
+                        console.error('Error syncing new player to RSVP events:', error);
+                        alert(translations[currentLang].alertRsvpAutoSyncError);
+                    });
                 }).catch((error) => {
                     console.error('Error adding player:', error);
                     alert('Failed to add player');

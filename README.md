@@ -47,6 +47,8 @@ From the **✅ Attendance / Présences** tab, the organizer picks a game date an
 
 > **Note:** The app must be hosted at a public URL (e.g., GitHub Pages or Firebase Hosting) for shared links to work for other people.
 
+When the organizer adds a player, the player is also added to existing attendance lists without changing their responses. If synchronization fails, use **Sync Players / Synchroniser les joueurs** on the affected lists.
+
 The Firebase Realtime Database security rules must allow public access to the `rsvp` path, for example:
 
 ```json
