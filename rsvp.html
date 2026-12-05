@@ -109,6 +109,13 @@
 
         .player-list { padding: 15px; }
 
+        .request-section { margin: 0 15px 20px; padding: 15px; background: #e3f2fd; border-radius: 10px; }
+        .request-section label { display: block; margin-bottom: 8px; font-weight: 600; }
+        .request-section input { width: 100%; padding: 10px; border: 1px solid #90caf9; border-radius: 6px; font: inherit; }
+        .request-section button { margin-top: 10px; padding: 10px 14px; border: 0; border-radius: 6px; background: #1976d2; color: white; font: inherit; cursor: pointer; }
+        .request-section button:disabled { opacity: 0.6; cursor: not-allowed; }
+        .request-status { margin-top: 10px; color: #333; }
+
         .player-row {
             display: flex;
             align-items: center;
@@ -229,6 +236,12 @@
         <div class="player-list" id="playerList">
             <div class="message" id="loadingMsg">Chargement...</div>
         </div>
+        <form class="request-section" id="requestForm" style="display:none;">
+            <label for="requestName" id="requestLabel"></label>
+            <input id="requestName" type="text" maxlength="80" required autocomplete="name">
+            <button type="submit" id="requestSubmit"></button>
+            <p class="request-status" id="requestStatus" role="status" aria-live="polite"></p>
+        </form>
         <div class="footer" id="footer"></div>
     </div>
     <div class="saved-toast" id="savedToast"></div>
@@ -255,7 +268,13 @@
                 noPlayers: "Aucun joueur dans cette liste.",
                 saved: "✅ Réponse enregistrée !",
                 removed: "Réponse retirée",
-                error: "❌ Erreur de connexion. Réessayez."
+                error: "❌ Erreur de connexion. Réessayez.",
+                requestLabel: "Votre nom n'est pas dans la liste ? Demandez à être ajouté :",
+                requestPlaceholder: "Votre nom complet",
+                requestSubmit: "Envoyer la demande",
+                requestSent: "Demande envoyée à l'organisateur. Après approbation, revenez confirmer votre présence.",
+                requestError: "Impossible d'envoyer la demande. Vérifiez la connexion et réessayez.",
+                requestInvalid: "Entrez un nom de 2 à 80 caractères."
             },
             en: {
                 pageTitle: "Attendance Confirmation",
@@ -274,7 +293,13 @@
                 noPlayers: "No players in this list.",
                 saved: "✅ Answer saved!",
                 removed: "Answer removed",
-                error: "❌ Connection error. Please try again."
+                error: "❌ Connection error. Please try again.",
+                requestLabel: "Don't see your name? Ask to be added:",
+                requestPlaceholder: "Your full name",
+                requestSubmit: "Send request",
+                requestSent: "Request sent to the organizer. Once approved, come back to confirm your attendance.",
+                requestError: "Could not send your request. Check your connection and try again.",
+                requestInvalid: "Enter a name between 2 and 80 characters."
             }
         };
         // Language: ?lang= in the link, then the player's saved choice, French by default
@@ -293,6 +318,9 @@
             document.getElementById('footer').innerHTML = t.footer;
             document.getElementById('btnFr').classList.toggle('active', lang === 'fr');
             document.getElementById('btnEn').classList.toggle('active', lang === 'en');
+            document.getElementById('requestLabel').textContent = t.requestLabel;
+            document.getElementById('requestName').placeholder = t.requestPlaceholder;
+            document.getElementById('requestSubmit').textContent = t.requestSubmit;
             const loadingEl = document.getElementById('loadingMsg');
             if (loadingEl) loadingEl.textContent = t.loading;
             if (dataLoaded) render();
@@ -373,12 +401,44 @@
             });
         }
 
+        document.getElementById('requestForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nameInput = document.getElementById('requestName');
+            const status = document.getElementById('requestStatus');
+            const button = document.getElementById('requestSubmit');
+            const name = nameInput.value.trim();
+            if (!eventData || isClosed()) {
+                status.textContent = t.closedToast;
+                return;
+            }
+            if (name.length < 2 || name.length > 80) {
+                status.textContent = t.requestInvalid;
+                return;
+            }
+            button.disabled = true;
+            status.textContent = '';
+            try {
+                await database.ref(`rsvpRequests/${eventId}`).push().set({
+                    name: name,
+                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                });
+                nameInput.value = '';
+                status.textContent = t.requestSent;
+            } catch (error) {
+                console.error('Error submitting player request:', error);
+                status.textContent = isClosed() ? t.closedToast : t.requestError;
+            } finally {
+                button.disabled = false;
+            }
+        });
+
         function render() {
             dataLoaded = true;
             const listEl = document.getElementById('playerList');
             const noticeEl = document.getElementById('notice');
             const deadlineEl = document.getElementById('deadlineLine');
             const closedEl = document.getElementById('closedBanner');
+            const requestForm = document.getElementById('requestForm');
 
             if (!eventData) {
                 document.getElementById('counts').style.display = 'none';
@@ -387,11 +447,13 @@
                 deadlineEl.style.display = 'none';
                 closedEl.style.display = 'none';
                 document.getElementById('organizerMsg').style.display = 'none';
+                requestForm.style.display = 'none';
                 listEl.innerHTML = `<div class="message">${t.notFound}</div>`;
                 return;
             }
 
             const closed = isClosed();
+            requestForm.style.display = closed ? 'none' : 'block';
             noticeEl.innerHTML = t.notice;
             noticeEl.style.display = closed ? 'none' : 'block';
             if (eventData.deadline && !closed) {

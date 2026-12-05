@@ -49,7 +49,9 @@ From the **✅ Attendance / Présences** tab, the organizer picks a game date an
 
 When the organizer adds a player, the player is also added to existing attendance lists without changing their responses. If synchronization fails, use **Sync Players / Synchroniser les joueurs** on the affected lists.
 
-The Firebase Realtime Database security rules must allow public access to the `rsvp` path, for example:
+Visitors who cannot find their name can submit a request before the attendance deadline. The organizer sees the pending count on the **Players / Joueurs** tab and can approve or reject requests there. Approval adds the player to the roster and existing attendance lists; the player must then confirm their own attendance. Requests are visible only to the organizer. In-app notifications appear while the organizer is signed in; there are no push or email notifications.
+
+**Required before enabling this feature:** add the `rsvpRequests` rules below to the existing Firebase Realtime Database rules in the Firebase console, preserving any other rules already in use. The application cannot submit or display requests without these rules. The following is a complete example including the existing `users` and `rsvp` rules, not an instruction to replace a different production configuration:
 
 ```json
 {
@@ -66,6 +68,25 @@ The Firebase Realtime Database security rules must allow public access to the `r
         ".write": "auth != null && (!data.exists() || data.child('organizerUid').val() === auth.uid)",
         "responses": {
           ".write": "!root.child('rsvp').child($eventId).child('deadline').exists() || now <= root.child('rsvp').child($eventId).child('deadline').val()"
+        },
+        "rsvpRequests": {
+          "$eventId": {
+            ".read": "auth != null && root.child('rsvp').child($eventId).child('organizerUid').val() === auth.uid",
+            ".write": "auth != null && root.child('rsvp').child($eventId).child('organizerUid').val() === auth.uid",
+            "$requestId": {
+              ".write": "!data.exists() && newData.exists() && root.child('rsvp').child($eventId).exists() && (!root.child('rsvp').child($eventId).child('deadline').exists() || now <= root.child('rsvp').child($eventId).child('deadline').val())",
+              ".validate": "newData.hasChildren(['name', 'createdAt'])",
+              "name": {
+                ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 80"
+              },
+              "createdAt": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
         }
       }
     }
@@ -73,7 +94,7 @@ The Firebase Realtime Database security rules must allow public access to the `r
 }
 ```
 
-With these rules, only the logged-in organizer who created a list can edit or delete it, anyone with the link can read the list and submit a response, and responses are refused by the server once the optional confirmation deadline has passed.
+With these rules, only the logged-in organizer who created a list can edit or delete it or read and process its requests. Anyone with the link can read the list and submit a response or a new request; both submissions are refused by the server once the optional confirmation deadline has passed. Anonymous visitors cannot modify or delete requests.
 
 ---
 

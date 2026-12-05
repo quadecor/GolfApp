@@ -962,6 +962,11 @@
                 </form>
             </div>
 
+            <div class="table-section" id="playerRequestsSection">
+                <h2 id="playerRequestsTitle">📨 Player requests</h2>
+                <div id="playerRequestsContainer" aria-live="polite"></div>
+            </div>
+
             <div class="table-section">
                 <h2 id="labelPlayersList">📋 Players List</h2>
                 <div id="tableContainer">
@@ -1560,6 +1565,7 @@
                     <ul>
                         <li><strong>Add</strong> a player with their name. The average score is <strong>optional</strong> (defaults to 0 if left empty).</li>
                         <li><strong>Edit</strong> or <strong>Delete</strong> players using the action buttons.</li>
+                        <li>Review requests from shared attendance lists under <strong>Player requests</strong>. The Players tab shows the number awaiting approval.</li>
                         <li>Players are <strong>sorted alphabetically</strong> by name by default.</li>
                         <li><strong>Select players</strong> using checkboxes to include them in game planning.</li>
                         <li>Stats cards show total players, average score, and best player.</li>
@@ -1642,6 +1648,7 @@
                     <ul>
                         <li><strong>Ajoutez</strong> un joueur avec son nom. Le score moyen est <strong>optionnel</strong> (par défaut 0 si laissé vide).</li>
                         <li><strong>Modifiez</strong> ou <strong>Supprimez</strong> avec les boutons d'action.</li>
+                        <li>Approuvez ou refusez les demandes provenant des listes partagées dans <strong>Demandes de joueurs</strong>. L'onglet Joueurs affiche le nombre de demandes en attente.</li>
                         <li>Les joueurs sont <strong>triés par ordre alphabétique</strong> par nom par défaut.</li>
                         <li><strong>Sélectionnez les joueurs</strong> avec les cases à cocher pour les inclure dans la planification.</li>
                         <li>Les cartes de stats affichent le total des joueurs, le score moyen et le meilleur joueur.</li>
@@ -1740,6 +1747,15 @@
                 btnUpdate: "Update Player",
                 btnCancel: "Cancel",
                 labelPlayersList: "📋 Players List",
+                playerRequestsTitle: "📨 Player requests",
+                noPlayerRequests: "No pending requests.",
+                requestFrom: "Attendance list:",
+                requestApprove: "Approve",
+                requestReject: "Reject",
+                requestDuplicate: "A player with this name already exists. Add another player with the same name?",
+                requestFailure: "Could not complete the request. Please try again.",
+                requestLoadFailure: "Could not load some player requests. Check your connection and database permissions, then reload the app.",
+                deleteRsvpFailure: "Could not delete the attendance list. Please try again.",
                 noPlayers: "No players yet",
                 noPlayersDesc: "Add your first player to get started",
                 rank: "Rank",
@@ -1974,6 +1990,15 @@
                 btnUpdate: "Mettre à Jour",
                 btnCancel: "Annuler",
                 labelPlayersList: "📋 Liste des Joueurs",
+                playerRequestsTitle: "📨 Demandes de joueurs",
+                noPlayerRequests: "Aucune demande en attente.",
+                requestFrom: "Liste de présence :",
+                requestApprove: "Approuver",
+                requestReject: "Refuser",
+                requestDuplicate: "Un joueur porte déjà ce nom. Ajouter un autre joueur avec le même nom ?",
+                requestFailure: "Impossible de traiter la demande. Veuillez réessayer.",
+                requestLoadFailure: "Impossible de charger certaines demandes. Vérifiez la connexion et les permissions de la base de données, puis rechargez l'application.",
+                deleteRsvpFailure: "Impossible de supprimer la liste de présences. Veuillez réessayer.",
                 noPlayers: "Aucun joueur pour le moment",
                 noPlayersDesc: "Ajoutez votre premier joueur pour commencer",
                 rank: "Rang",
@@ -2221,6 +2246,7 @@
                 
                 // Tabs
                 if(document.getElementById('tabPlayers')) document.getElementById('tabPlayers').innerHTML = t.tabPlayers;
+                displayPlayerRequests();
                 if(document.getElementById('tabCourses')) document.getElementById('tabCourses').innerHTML = t.tabCourses;
                 if(document.getElementById('tabPlanning')) document.getElementById('tabPlanning').innerHTML = t.tabPlanning;
                 if(document.getElementById('tabRsvp')) document.getElementById('tabRsvp').innerHTML = t.tabRsvp;
@@ -2394,6 +2420,10 @@
         let rsvpEventsRef = null;
         let rsvpEventsData = {};   // eventId -> public event data (from /rsvp/<id>)
         let rsvpPublicRefs = {};   // eventId -> firebase ref with active listener
+        let rsvpRequestRefs = {};
+        let rsvpRequestsData = {};
+        let rsvpRequestErrors = new Set();
+        let processingPlayerRequests = new Set();
 
         function rsvpEscapeHtml(str) {
             return String(str == null ? '' : str)
@@ -2405,8 +2435,14 @@
             if (!window.currentUserId) return;
             if (rsvpEventsRef) rsvpEventsRef.off();
             Object.values(rsvpPublicRefs).forEach(r => r.off());
+            Object.values(rsvpRequestRefs).forEach(r => r.off());
             rsvpPublicRefs = {};
             rsvpEventsData = {};
+            rsvpRequestRefs = {};
+            rsvpRequestsData = {};
+            rsvpRequestErrors = new Set();
+            processingPlayerRequests = new Set();
+            displayPlayerRequests();
 
             rsvpEventsRef = database.ref(`users/${window.currentUserId}/rsvpEvents`);
             rsvpEventsRef.on('value', (snapshot) => {
@@ -2419,6 +2455,14 @@
                         rsvpPublicRefs[id].off();
                         delete rsvpPublicRefs[id];
                         delete rsvpEventsData[id];
+                    }
+                });
+                Object.keys(rsvpRequestRefs).forEach(id => {
+                    if (!ids.includes(id)) {
+                        rsvpRequestRefs[id].off();
+                        delete rsvpRequestRefs[id];
+                        delete rsvpRequestsData[id];
+                        rsvpRequestErrors.delete(id);
                     }
                 });
 
@@ -2434,13 +2478,28 @@
                                 delete rsvpEventsData[id];
                             }
                             displayRsvpEvents();
+                            displayPlayerRequests();
                         }, (error) => {
                             console.error('Error loading RSVP event:', error);
+                        });
+                    }
+                    if (!rsvpRequestRefs[id]) {
+                        const ref = database.ref(`rsvpRequests/${id}`);
+                        rsvpRequestRefs[id] = ref;
+                        ref.on('value', snap => {
+                            rsvpRequestsData[id] = snap.val() || {};
+                            rsvpRequestErrors.delete(id);
+                            displayPlayerRequests();
+                        }, error => {
+                            console.error('Error loading player requests:', error);
+                            rsvpRequestErrors.add(id);
+                            displayPlayerRequests();
                         });
                     }
                 });
 
                 displayRsvpEvents();
+                displayPlayerRequests();
             }, (error) => {
                 console.error('Error loading RSVP events:', error);
             });
@@ -2671,8 +2730,102 @@
         function deleteRsvpEvent(id) {
             const t = translations[currentLang];
             if (!confirm(t.confirmDeleteRsvp)) return;
-            database.ref(`rsvp/${id}`).remove();
-            database.ref(`users/${window.currentUserId}/rsvpEvents/${id}`).remove();
+            const updates = {};
+            updates[`rsvp/${id}`] = null;
+            updates[`rsvpRequests/${id}`] = null;
+            updates[`users/${window.currentUserId}/rsvpEvents/${id}`] = null;
+            database.ref().update(updates).catch(error => {
+                console.error('Error deleting RSVP event:', error);
+                alert(t.deleteRsvpFailure);
+            });
+        }
+
+        function displayPlayerRequests() {
+            const container = document.getElementById('playerRequestsContainer');
+            const title = document.getElementById('playerRequestsTitle');
+            const tab = document.getElementById('tabPlayers');
+            if (!container || !title || !tab) return;
+            const t = translations[currentLang];
+            const requests = [];
+            Object.keys(rsvpRequestsData).forEach(eventId => {
+                Object.keys(rsvpRequestsData[eventId]).forEach(requestId => {
+                    const data = rsvpRequestsData[eventId][requestId];
+                    requests.push({ eventId, requestId, name: data.name, createdAt: data.createdAt });
+                });
+            });
+            requests.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+            title.textContent = t.playerRequestsTitle + (requests.length ? ` (${requests.length})` : '');
+            tab.textContent = t.tabPlayers + (requests.length ? ` (${requests.length})` : '') + (rsvpRequestErrors.size ? ' ⚠️' : '');
+            container.replaceChildren();
+            if (rsvpRequestErrors.size) {
+                const error = document.createElement('p');
+                error.textContent = t.requestLoadFailure;
+                error.style.color = '#b71c1c';
+                container.appendChild(error);
+            }
+            if (!requests.length && !rsvpRequestErrors.size) {
+                container.textContent = t.noPlayerRequests;
+                return;
+            }
+            requests.forEach(request => {
+                const row = document.createElement('div');
+                row.style.cssText = 'padding:12px 0; border-bottom:1px solid #ddd;';
+                const name = document.createElement('strong');
+                name.textContent = request.name;
+                const date = document.createElement('div');
+                const event = rsvpEventsData[request.eventId];
+                date.textContent = `${t.requestFrom} ${event && event.date ? formatRsvpDate(event.date) : request.eventId}`;
+                date.style.cssText = 'color:#666; margin:4px 0 8px;';
+                const approve = document.createElement('button');
+                approve.type = 'button';
+                approve.className = 'btn btn-primary';
+                approve.textContent = t.requestApprove;
+                approve.style.cssText = 'padding:7px 12px; margin-right:8px;';
+                const reject = document.createElement('button');
+                reject.type = 'button';
+                reject.className = 'btn btn-secondary';
+                reject.textContent = t.requestReject;
+                reject.style.cssText = 'padding:7px 12px;';
+                const busy = processingPlayerRequests.has(`${request.eventId}/${request.requestId}`);
+                approve.disabled = busy;
+                reject.disabled = busy;
+                approve.addEventListener('click', () => processPlayerRequest(request, true));
+                reject.addEventListener('click', () => processPlayerRequest(request, false));
+                row.append(name, date, approve, reject);
+                container.appendChild(row);
+            });
+        }
+
+        async function processPlayerRequest(request, approve) {
+            const t = translations[currentLang];
+            const userId = window.currentUserId;
+            const operationKey = `${request.eventId}/${request.requestId}`;
+            if (processingPlayerRequests.has(operationKey)) return;
+            if (approve && players.some((player, index) =>
+                playerKeys[index] !== request.requestId &&
+                player.name.trim().toLocaleLowerCase() === request.name.trim().toLocaleLowerCase()
+            ) && !confirm(t.requestDuplicate)) return;
+            processingPlayerRequests.add(operationKey);
+            displayPlayerRequests();
+            try {
+                if (approve) {
+                    const playerRef = database.ref(`users/${userId}/players/${request.requestId}`);
+                    await playerRef.once('value');
+                    const result = await playerRef.transaction(player => player || {
+                        name: request.name,
+                        score: 0,
+                        createdAt: Date.now()
+                    });
+                    await syncNewPlayerToRsvpEvents(userId, request.requestId, result.snapshot.val().name);
+                }
+                await database.ref(`rsvpRequests/${request.eventId}/${request.requestId}`).remove();
+            } catch (error) {
+                console.error('Error processing player request:', error);
+                alert(t.requestFailure);
+            } finally {
+                processingPlayerRequests.delete(operationKey);
+                displayPlayerRequests();
+            }
         }
 
         function formatRsvpDate(dateStr) {
