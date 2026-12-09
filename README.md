@@ -49,6 +49,7 @@ From the **✅ Attendance / Présences** tab, the organizer picks a game date an
 
 - Groups are made of 4 players whenever possible. When the selected players do not fill every foursome, the players are spread evenly so groups of 3 are used instead of a leftover group of 1 or 2 (9 players → 3+3+3, 10 → 4+3+3, 5 → 3+2). This can be turned off with the **"Use groups of 3…"** checkbox.
 - **✋ Organize groups myself** creates empty groups and lists only the selected players (for example the confirmed ones) so the admin can place them manually; groups can still be edited, swapped, added or removed after generation.
+- When an already saved game is edited and saved again, a window summarizes what changed (players added, removed or moved with their new tee time, date, course, first tee time) and offers to share it (native share or copy to the clipboard) together with the updated groups.
 
 > **Note:** The app must be hosted at a public URL (e.g., GitHub Pages or Firebase Hosting) for shared links to work for other people.
 

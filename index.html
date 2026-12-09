@@ -1875,6 +1875,17 @@
                 optAllowThreesomes: "Use groups of 3 when there are not enough players to fill every foursome",
                 optManualGroups: "✋ Manual (organized by the admin)",
                 confirmUnassignedPlayers: "Some selected players are not in any group. Save anyway?",
+                shareChangesDesc: "You can share the details of the changes with the players:",
+                btnShareChanges: "🔗 Share",
+                btnCopyChanges: "📋 Copy",
+                btnCloseChanges: "Close",
+                changesHeader: "Change to the game at",
+                changeDate: "Date",
+                changeCourse: "Course",
+                changeInterval: "Interval",
+                changeAddedTo: "added to",
+                changeRemoved: "removed from the game",
+                changeNewLineup: "Updated groups:",
                 btnCancelGeneration: "✖ Cancel",
                 ppSelected: "selected",
                 msgNoPlayersAvailable: "No players available for this date. All players are already in another game.",
@@ -2125,6 +2136,17 @@
                 optAllowThreesomes: "Faire des groupes de 3 s'il n'y a pas assez de joueurs pour compléter tous les quatuors",
                 optManualGroups: "✋ Manuel (organisé par l'administrateur)",
                 confirmUnassignedPlayers: "Certains joueurs sélectionnés ne sont dans aucun groupe. Sauvegarder quand même ?",
+                shareChangesDesc: "Vous pouvez partager le détail des changements avec les joueurs :",
+                btnShareChanges: "🔗 Partager",
+                btnCopyChanges: "📋 Copier",
+                btnCloseChanges: "Fermer",
+                changesHeader: "Changement à la partie à",
+                changeDate: "Date",
+                changeCourse: "Terrain",
+                changeInterval: "Intervalle",
+                changeAddedTo: "ajouté au",
+                changeRemoved: "retiré de la partie",
+                changeNewLineup: "Équipes mises à jour :",
                 btnCancelGeneration: "✖ Annuler",
                 ppSelected: "sélectionné(s)",
                 msgNoPlayersAvailable: "Aucun joueur disponible pour cette date. Tous les joueurs sont déjà dans une autre partie.",
@@ -4577,6 +4599,90 @@
             renderCurrentPairings();
         };
 
+        // Describes what changed between the saved game and the edited one (empty string if nothing changed)
+        function buildGameChangesText(original, updated) {
+            const t = translations[currentLang];
+            const toGroups = (g) => (g || []).map(grp => Array.isArray(grp) ? grp : Object.values(grp || {}));
+            const oldGroups = toGroups(original.groups);
+            const newGroups = toGroups(updated.groups);
+
+            const teeTime = (data, idx) => {
+                if (!data.startTime) return '';
+                const [h, m] = data.startTime.split(':').map(Number);
+                const total = h * 60 + m + idx * (parseInt(data.interval) || 0);
+                return ` ⏰ ${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+            };
+            const locate = (groups) => {
+                const map = {};
+                groups.forEach((grp, gIdx) => grp.forEach(p => { map[p.name] = gIdx; }));
+                return map;
+            };
+            const oldPos = locate(oldGroups);
+            const newPos = locate(newGroups);
+
+            const lines = [];
+            if ((original.date || '') !== (updated.date || '')) lines.push(`📅 ${t.changeDate}: ${original.date || '-'} → ${updated.date || '-'}`);
+            if ((original.course || '') !== (updated.course || '')) lines.push(`⛳ ${t.changeCourse}: ${original.course || '-'} → ${updated.course || '-'}`);
+            if ((original.startTime || '') !== (updated.startTime || '')) lines.push(`⏰ ${t.labelStartTimeShort}: ${original.startTime || '-'} → ${updated.startTime || '-'}`);
+            if ((parseInt(original.interval) || 0) !== (parseInt(updated.interval) || 0)) lines.push(`⏱️ ${t.changeInterval}: ${parseInt(original.interval) || 0} → ${parseInt(updated.interval) || 0} min`);
+
+            Object.keys(newPos).forEach(name => {
+                if (!(name in oldPos)) {
+                    lines.push(`➕ ${name} — ${t.changeAddedTo} ${t.labelGroup} ${newPos[name] + 1}${teeTime(updated, newPos[name])}`);
+                } else if (oldPos[name] !== newPos[name]) {
+                    lines.push(`🔄 ${name}: ${t.labelGroup} ${oldPos[name] + 1} → ${t.labelGroup} ${newPos[name] + 1}${teeTime(updated, newPos[name])}`);
+                }
+            });
+            Object.keys(oldPos).forEach(name => {
+                if (!(name in newPos)) lines.push(`➖ ${name} — ${t.changeRemoved}`);
+            });
+
+            if (lines.length === 0) return '';
+
+            let text = `✏️ ${t.changesHeader} ${updated.course || ''} (${updated.date || ''})\n\n${lines.join('\n')}\n\n${t.changeNewLineup}\n`;
+            newGroups.forEach((grp, i) => {
+                text += `\n${t.labelGroup} ${i + 1}${teeTime(updated, i)}\n`;
+                grp.forEach(p => { text += `   • ${p.name}\n`; });
+            });
+            return text;
+        }
+
+        // Pop-up offered after an edited game is saved, to share the details of the changes
+        function showShareChangesModal(text) {
+            const t = translations[currentLang];
+            let overlay = document.getElementById('shareChangesModal');
+            if (overlay) overlay.remove();
+            overlay = document.createElement('div');
+            overlay.className = 'modal-overlay';
+            overlay.id = 'shareChangesModal';
+            overlay.style.display = 'flex';
+            overlay.innerHTML = `
+                <div class="modal-card" style="max-width: 520px; max-height: 90vh; overflow-y: auto;">
+                    <h3 style="color: #4CAF50; margin-bottom: 8px;">✅ ${t.alertGameUpdated}</h3>
+                    <p style="color: #555; margin-bottom: 10px;">${t.shareChangesDesc}</p>
+                    <textarea id="shareChangesText" rows="12" style="width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; font-size: 0.95em; resize: vertical;"></textarea>
+                    <div style="display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap;">
+                        <button class="btn btn-primary" id="shareChangesShareBtn" style="flex: 1; background: #4CAF50;">${t.btnShareChanges}</button>
+                        <button class="btn btn-secondary" id="shareChangesCopyBtn" style="flex: 1;">${t.btnCopyChanges}</button>
+                        <button class="btn btn-secondary" id="shareChangesCloseBtn" style="flex: 0 0 auto; background: #9e9e9e;">${t.btnCloseChanges}</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(overlay);
+            const ta = document.getElementById('shareChangesText');
+            ta.value = text;
+            const close = () => overlay.remove();
+            document.getElementById('shareChangesCloseBtn').onclick = close;
+            document.getElementById('shareChangesCopyBtn').onclick = () => copyToClipboard(ta.value);
+            document.getElementById('shareChangesShareBtn').onclick = () => {
+                if (navigator.share) {
+                    navigator.share({ title: 'Golf', text: ta.value }).catch(() => {});
+                } else {
+                    copyToClipboard(ta.value);
+                }
+            };
+            overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+        }
+
         window.saveGame = function() {
             if (!currentGameData) return;
             
@@ -4592,6 +4698,10 @@
             const key = dataToSave.key;
             delete dataToSave.key; // Don't save key in the data
             delete dataToSave._pool;
+            delete dataToSave._original;
+
+            // Describe the changes now, while the edited game is still loaded
+            const changesText = key && currentGameData._original ? buildGameChangesText(currentGameData._original, currentGameData) : '';
 
             // Manual mode: warn if some selected players were not placed in a group
             if (currentGameData._pool) {
@@ -4618,8 +4728,11 @@
             }
 
             promise.then(() => {
-                const msg = key ? t.alertGameUpdated : t.alertGameSaved;
-                alert(msg);
+                if (changesText) {
+                    showShareChangesModal(changesText);
+                } else {
+                    alert(key ? t.alertGameUpdated : t.alertGameSaved);
+                }
                 currentGameData = null; // Reset
                 document.getElementById('pairingsResults').innerHTML = `<div class="empty-state"><p>${t.labelPairings}</p></div>`; // Clear view
                 loadGameHistory(); // Refresh history
@@ -4710,7 +4823,9 @@
                 currentGameData.groups = currentGameData.groups.map(g => Array.isArray(g) ? g : Object.values(g || {}));
             }
             swapSelection = null;
-            
+            // Snapshot used to describe the changes when the edited game is saved
+            currentGameData._original = JSON.parse(JSON.stringify(currentGameData));
+
             // Populate inputs
             if (game.date) document.getElementById('planningDate').value = game.date;
             if (game.course) document.getElementById('planningCourseSelect').value = game.course;
