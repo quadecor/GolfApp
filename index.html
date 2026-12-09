@@ -1867,6 +1867,10 @@
                 btnSelectAll: "Select All",
                 btnSelectNone: "None",
                 btnGenerateNow: "⛳ Generate Pairings",
+                btnManualGroups: "✋ Organize groups myself",
+                optAllowThreesomes: "Use groups of 3 when there are not enough players to fill every foursome",
+                optManualGroups: "✋ Manual (organized by the admin)",
+                confirmUnassignedPlayers: "Some selected players are not in any group. Save anyway?",
                 btnCancelGeneration: "✖ Cancel",
                 ppSelected: "selected",
                 msgNoPlayersAvailable: "No players available for this date. All players are already in another game.",
@@ -2110,6 +2114,10 @@
                 btnSelectAll: "Tous",
                 btnSelectNone: "Aucun",
                 btnGenerateNow: "⛳ Générer les Équipes",
+                btnManualGroups: "✋ Organiser les groupes moi-même",
+                optAllowThreesomes: "Faire des groupes de 3 s'il n'y a pas assez de joueurs pour compléter tous les quatuors",
+                optManualGroups: "✋ Manuel (organisé par l'administrateur)",
+                confirmUnassignedPlayers: "Certains joueurs sélectionnés ne sont dans aucun groupe. Sauvegarder quand même ?",
                 btnCancelGeneration: "✖ Annuler",
                 ppSelected: "sélectionné(s)",
                 msgNoPlayersAvailable: "Aucun joueur disponible pour cette date. Tous les joueurs sont déjà dans une autre partie.",
@@ -3834,9 +3842,16 @@
 
             html += `
                     </div>
-                    <div style="display: flex; gap: 10px; margin-top: 10px;">
-                        <button class="btn btn-primary" onclick="generatePairings()" style="flex: 1; font-size: 1.1em; padding: 14px; background: #4CAF50;">
+                    <div class="score-toggle-container" style="margin-top: 12px;">
+                        <input type="checkbox" id="allowThreesomes" checked>
+                        <label for="allowThreesomes">${t.optAllowThreesomes}</label>
+                    </div>
+                    <div style="display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap;">
+                        <button class="btn btn-primary" onclick="generatePairings()" style="flex: 1; min-width: 180px; font-size: 1.1em; padding: 14px; background: #4CAF50;">
                             ${t.btnGenerateNow}
+                        </button>
+                        <button class="btn btn-primary" onclick="generatePairings(true)" style="flex: 1; min-width: 180px; font-size: 1.1em; padding: 14px; background: #FF9800;">
+                            ${t.btnManualGroups}
                         </button>
                         <button class="btn btn-secondary" onclick="cancelPlanningSelection()" style="flex: 0 0 auto; font-size: 1.1em; padding: 14px; background: #f44336; color: white; border: none;">
                             ${t.btnCancelGeneration}
@@ -3919,7 +3934,29 @@
             if (el) el.textContent = `${count} ${t.ppSelected}`;
         }
 
-        window.generatePairings = function() {
+        // Groups of 4 whenever possible; when players don't fill every foursome, spread them
+        // evenly so groups of 3 are used instead of a leftover group of 1 or 2 (e.g. 9 -> 3+3+3, 10 -> 4+3+3)
+        function splitIntoGroups(list, allowThreesomes) {
+            const groups = [];
+            if (!allowThreesomes) {
+                for (let i = 0; i < list.length; i += 4) groups.push(list.slice(i, i + 4));
+                return groups;
+            }
+            const groupCount = Math.ceil(list.length / 4);
+            if (groupCount === 0) return groups;
+            const baseSize = Math.floor(list.length / groupCount);
+            const larger = list.length % groupCount;
+            let pos = 0;
+            for (let g = 0; g < groupCount; g++) {
+                const size = baseSize + (g < larger ? 1 : 0);
+                groups.push(list.slice(pos, pos + size));
+                pos += size;
+            }
+            return groups;
+        }
+
+        window.generatePairings = function(manual) {
+            manual = manual === true;
             const t = translations[currentLang];
             
             // Get players selected in the planning player selection panel
@@ -3962,20 +3999,25 @@
                 return;
             }
 
-            let pairings = [];
-            
-            if (strategy === 'random') {
-                // Shuffle logic
-                pairings = [...selectedPlayers].sort(() => Math.random() - 0.5);
+            let groups = [];
+            if (manual) {
+                // Empty groups: the admin places the selected players himself
+                const groupCount = Math.max(1, Math.ceil(selectedPlayers.length / 4));
+                groups = Array.from({ length: groupCount }, () => []);
             } else {
-                // Sort by score (best average first)
-                pairings = [...selectedPlayers].sort((a, b) => a.score - b.score);
-            }
+                let pairings = [];
 
-            // Group into foursomes
-            const groups = [];
-            for (let i = 0; i < pairings.length; i += 4) {
-                groups.push(pairings.slice(i, i + 4).map(p => ({name: p.name, score: p.score})));
+                if (strategy === 'random') {
+                    // Shuffle logic
+                    pairings = [...selectedPlayers].sort(() => Math.random() - 0.5);
+                } else {
+                    // Sort by score (best average first)
+                    pairings = [...selectedPlayers].sort((a, b) => a.score - b.score);
+                }
+
+                const allowThreesomesEl = document.getElementById('allowThreesomes');
+                const allowThreesomes = !allowThreesomesEl || allowThreesomesEl.checked;
+                groups = splitIntoGroups(pairings.map(p => ({name: p.name, score: p.score})), allowThreesomes);
             }
             
             // Prepare data for rendering & saving
@@ -3988,6 +4030,10 @@
                 groups: groups,
                 createdAt: Date.now()
             };
+            if (manual) {
+                currentGameData.manual = true;
+                currentGameData._pool = selectedPlayers.map(p => p.name); // not saved, limits the available list
+            }
 
             // Link to tournament if coming from tournament
             if (window._tournamentKeyForGame) {
@@ -4174,7 +4220,8 @@
                     });
             } else {
                 // Normal mode: all available DB players
-                availablePlayers = players.filter(p => !playersInGame.has(p.name) && !playersUnavailableForDate.has(p.name));
+                availablePlayers = players.filter(p => !playersInGame.has(p.name) && !playersUnavailableForDate.has(p.name)
+                    && (!currentGameData._pool || currentGameData._pool.includes(p.name)));
             }
             
             let html = `
@@ -4191,7 +4238,7 @@
                                 <button onclick="addNewFoursome()" class="btn btn-primary" style="padding: 8px 12px; font-size: 0.9em; background: #4CAF50;">➕ ${t.btnAddFoursome || 'Ajouter un Foursome'}</button>
                             </div>
 
-                            <p style="margin-bottom: 10px; color: #666;">${t.labelStrategy}: ${strategy === 'random' ? t.optMixMatch : t.optBestAvg}</p>
+                            <p style="margin-bottom: 10px; color: #666;">${t.labelStrategy}: ${currentGameData.manual ? t.optManualGroups : (strategy === 'random' ? t.optMixMatch : t.optBestAvg)}</p>
                             <p style="margin-bottom: 20px; background: #fff3e0; color: #e65100; padding: 10px; border-radius: 5px; font-size: 0.9em; border: 1px solid #ffe0b2;">
                                 ${t.msgSwapInstruction}
                             </p>
@@ -4521,6 +4568,15 @@
             const dataToSave = { ...currentGameData };
             const key = dataToSave.key;
             delete dataToSave.key; // Don't save key in the data
+            delete dataToSave._pool;
+
+            // Manual mode: warn if some selected players were not placed in a group
+            if (currentGameData._pool) {
+                const placed = new Set();
+                currentGameData.groups.forEach(g => g.forEach(p => placed.add(p.name)));
+                const missing = currentGameData._pool.filter(n => !placed.has(n));
+                if (missing.length > 0 && !confirm(`${t.confirmUnassignedPlayers}\n${missing.join(', ')}`)) return;
+            }
 
             // Capture players used in this game before saving
             const usedPlayerNames = [];
@@ -4765,7 +4821,7 @@
                                 </div>
                             </h4>
                             <p style="font-size: 0.9em; color: #666; margin-bottom: 10px;">
-                                ${t.labelStrategy}: ${game.strategy === 'random' ? t.optMixMatch : t.optBestAvg}
+                                ${t.labelStrategy}: ${game.manual ? t.optManualGroups : (game.strategy === 'random' ? t.optMixMatch : t.optBestAvg)}
                             </p>
                     `;
                     
