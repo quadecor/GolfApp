@@ -1132,6 +1132,10 @@
                         <input type="date" id="rsvpDate" class="search-input" style="width: 100%; margin-bottom: 15px;">
                     </div>
                     <div class="form-group">
+                        <label for="rsvpStartTime" id="labelRsvpStartTime">Planned first tee time (optional):</label>
+                        <input type="time" id="rsvpStartTime" class="search-input" style="width: 100%; margin-bottom: 15px;">
+                    </div>
+                    <div class="form-group">
                         <label for="rsvpDeadline" id="labelRsvpDeadline">Confirmation deadline (optional):</label>
                         <input type="date" id="rsvpDeadline" class="search-input" style="width: 100%; margin-bottom: 15px;">
                     </div>
@@ -1938,6 +1942,9 @@
                 tabRsvp: "✅ Attendance",
                 rsvpTitle: "✅ Attendance Confirmation",
                 labelRsvpDate: "Game Date:",
+                labelRsvpStartTime: "Planned first tee time (optional):",
+                labelStartTimeShort: "First tee time",
+                labelChangeStartTime: "Change time:",
                 labelRsvpLocations: "Game location(s):",
                 labelRsvpMessage: "Messages from your organizers:",
                 placeholderRsvpMessage: "e.g., Tee time 8:00 AM, carpool from the clubhouse...",
@@ -2181,6 +2188,9 @@
                 tabRsvp: "✅ Présences",
                 rsvpTitle: "✅ Confirmation de Présences",
                 labelRsvpDate: "Date de la partie :",
+                labelRsvpStartTime: "Heure prévue du premier départ (optionnel) :",
+                labelStartTimeShort: "Premier départ",
+                labelChangeStartTime: "Modifier l'heure :",
                 labelRsvpLocations: "Lieu(x) des parties :",
                 labelRsvpMessage: "Messages de vos organisateurs :",
                 placeholderRsvpMessage: "ex: Départ à 8h, covoiturage au clubhouse...",
@@ -2335,6 +2345,7 @@
             try {
                 if(document.getElementById('rsvpTitle')) document.getElementById('rsvpTitle').textContent = t.rsvpTitle;
                 if(document.getElementById('labelRsvpDate')) document.getElementById('labelRsvpDate').textContent = t.labelRsvpDate;
+                if(document.getElementById('labelRsvpStartTime')) document.getElementById('labelRsvpStartTime').textContent = t.labelRsvpStartTime;
                 if(document.getElementById('labelRsvpDeadline')) document.getElementById('labelRsvpDeadline').textContent = t.labelRsvpDeadline;
                 if(document.getElementById('labelRsvpLocations')) document.getElementById('labelRsvpLocations').textContent = t.labelRsvpLocations;
                 if(document.getElementById('labelRsvpMessage')) document.getElementById('labelRsvpMessage').textContent = t.labelRsvpMessage;
@@ -2546,6 +2557,7 @@
             const locations = Array.from(document.querySelectorAll('#rsvpLocations .rsvp-location-cb:checked')).map(cb => cb.value);
             const message = document.getElementById('rsvpMessage').value.trim();
             const deadlineStr = document.getElementById('rsvpDeadline').value;
+            const startTime = document.getElementById('rsvpStartTime').value;
 
             if (!date) { alert(t.alertSelectDate); return; }
             if (deadlineStr && deadlineStr > date) { alert(t.alertDeadlineAfterGame); return; }
@@ -2567,6 +2579,7 @@
             };
             if (locations.length) eventData.locations = locations;
             if (message) eventData.message = message;
+            if (startTime) eventData.startTime = startTime;
             if (deadlineStr) eventData.deadline = rsvpDeadlineToMs(deadlineStr);
             eventRef.set(eventData).then(() => {
                 return database.ref(`users/${window.currentUserId}/rsvpEvents/${eventRef.key}`).set({
@@ -2576,6 +2589,7 @@
             }).then(() => {
                 document.getElementById('rsvpDate').value = '';
                 document.getElementById('rsvpDeadline').value = '';
+                document.getElementById('rsvpStartTime').value = '';
                 document.getElementById('rsvpMessage').value = '';
                 document.querySelectorAll('#rsvpLocations .rsvp-location-cb').forEach(cb => { cb.checked = false; });
                 alert(t.alertRsvpCreated);
@@ -2607,6 +2621,12 @@
             const ref = database.ref(`rsvp/${id}/deadline`);
             (value ? ref.set(rsvpDeadlineToMs(value)) : ref.remove())
                 .catch((error) => console.error('Error updating deadline:', error));
+        }
+
+        function updateRsvpStartTime(id, value) {
+            const ref = database.ref(`rsvp/${id}/startTime`);
+            (value ? ref.set(value) : ref.remove())
+                .catch((error) => console.error('Error updating start time:', error));
         }
 
         function updateRsvpMessage(id) {
@@ -2644,6 +2664,7 @@
             window._rsvpPreSelect = names;
             switchTab('planning');
             document.getElementById('planningDate').value = ev.date || '';
+            if (ev.startTime) document.getElementById('planningStartTime').value = ev.startTime;
             // A single location is pre-selected as the course
             const evLocations = rsvpGetLocations(ev);
             if (evLocations.length === 1) {
@@ -2666,7 +2687,8 @@
             const deadlineLine = ev && ev.deadline ? `\n${t.rsvpShareDeadline} ${formatRsvpDate(rsvpMsToDateInput(ev.deadline))}` : '';
             const locs = rsvpGetLocations(ev);
             const locationLine = locs.length ? `\n📍 ${locs.join(', ')}` : '';
-            return `${intro}${locationLine}${deadlineLine}\n${t.rsvpShareNotice}`;
+            const timeLine = ev && ev.startTime ? `\n🕒 ${t.labelStartTimeShort}: ${ev.startTime}` : '';
+            return `${intro}${locationLine}${timeLine}${deadlineLine}\n${t.rsvpShareNotice}`;
         }
 
         function copyRsvpLink(id) {
@@ -2886,7 +2908,8 @@
 
                 const link = getRsvpLink(id);
                 const locs = rsvpGetLocations(ev);
-                const locationHtml = locs.length ? `<div style="margin-top:4px; color:#444;">📍 ${locs.map(rsvpEscapeHtml).join(', ')}</div>` : '';
+                const locationHtml = (locs.length ? `<div style="margin-top:4px; color:#444;">📍 ${locs.map(rsvpEscapeHtml).join(', ')}</div>` : '')
+                    + `<div style="margin-top:4px; color:#444; font-size:0.9em;">🕒 ${t.labelStartTimeShort}: <input type="time" value="${rsvpEscapeHtml(ev.startTime || '')}" onchange="updateRsvpStartTime('${id}', this.value)" style="padding:3px;" title="${t.labelChangeStartTime}"></div>`;
                 const deadlineClosed = ev.deadline && Date.now() > ev.deadline;
                 const deadlineText = ev.deadline
                     ? `${t.labelDeadline}: ${rsvpEscapeHtml(formatRsvpDate(rsvpMsToDateInput(ev.deadline)))} — ${deadlineClosed ? t.labelDeadlineClosed : t.labelDeadlineOpen}`

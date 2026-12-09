@@ -219,6 +219,7 @@
             <h1>⛳ <span id="pageTitle">Confirmation de présence</span></h1>
             <div class="event-date" id="eventDate"></div>
             <div class="event-title" id="eventLocation"></div>
+            <div class="event-title" id="eventTime"></div>
         </div>
         <div class="organizer-msg" id="organizerMsg" style="display:none;">
             <div class="organizer-msg-title" id="organizerMsgTitle"></div>
@@ -255,6 +256,7 @@
                 pageTitle: "Confirmation de présence",
                 instructions: "Trouve ton nom et indique si tu seras présent 👇",
                 organizerMessages: "📣 Messages de vos organisateurs",
+                startTime: "Premier départ",
                 footer: "© 2026 Cette application est la propriété de Sylvain Trepanier (<a href=\"https://surfagest.com\" target=\"_blank\" rel=\"noopener\">Surfagest Inc</a>)",
                 deadline: "⏰ Vous pouvez répondre jusqu'au",
                 closed: "🔒 La date limite est dépassée. Il n'est plus possible de confirmer ou de modifier votre présence. Contactez l'organisateur.",
@@ -280,6 +282,7 @@
                 pageTitle: "Attendance Confirmation",
                 instructions: "Find your name and tell us if you'll be there 👇",
                 organizerMessages: "📣 Messages from your organizers",
+                startTime: "First tee time",
                 footer: "© 2026 Application Property of Sylvain Trepanier (<a href=\"https://surfagest.com\" target=\"_blank\" rel=\"noopener\">Surfagest Inc</a>)",
                 deadline: "⏰ You can answer until",
                 closed: "🔒 The deadline has passed. You can no longer confirm or change your attendance. Please contact the organizer.",
@@ -471,6 +474,7 @@
                 ? (Array.isArray(eventData.locations) ? eventData.locations : Object.values(eventData.locations)).filter(Boolean)
                 : (eventData.title ? [eventData.title] : []);
             document.getElementById('eventLocation').textContent = locs.length ? '📍 ' + locs.join(', ') : '';
+            document.getElementById('eventTime').textContent = eventData.startTime ? `🕒 ${t.startTime}: ${eventData.startTime}` : '';
 
             const msgBox = document.getElementById('organizerMsg');
             if (eventData.message) {
